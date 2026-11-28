@@ -52,6 +52,14 @@ def runs(page):
             size = fs * (abs(tm[0]) or 1)
             out.append({"x": tm[4], "y": tm[5], "cx": tm[4] + width(t, size) / 2, "t": t})
     page.extract_text(visitor_text=v)
+    # Some e-Devlet PDFs place most runs with relative moves the visitor reports as (0, 0). Fall back to
+    # pypdf's layout mode, which positions text itself: a chunk is text separated by 2+ spaces, its column
+    # and line are scaled to roughly the same units as the visitor's coordinates.
+    if out and sum(1 for r in out if r["x"] == 0 and r["y"] == 0) > len(out) / 3:
+        out = []
+        for ln, line in enumerate(page.extract_text(extraction_mode="layout").splitlines()):
+            for m in re.finditer(r"\S+(?: \S+)*", line):
+                out.append({"x": m.start() * 5.0, "y": ln * 18.0, "cx": (m.start() + m.end()) / 2 * 5.0, "t": m.group()})
     return out
 
 
@@ -83,6 +91,9 @@ def main(pdf, out_path):
         bottom = min(notes) if notes else float("inf")
         cells = [dict() for _ in anchors]
         for r in rs:
+            # page header/footer lines (print time, page title, turkiye.gov.tr URL) are not table cells
+            if r["t"].startswith("http") or re.match(r"\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}", r["t"]) or "Genel Müdürlüğü" in r["t"]:
+                continue
             if r in anchors or r["y"] < top or r["y"] >= bottom or head_key(r["t"]) or r["t"] in ("Tarihi", "Köy", "Birey Sıra No", "Hali"):
                 continue
             col = min(centres, key=lambda c: abs(centres[c] - r["cx"]))
